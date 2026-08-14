@@ -32,19 +32,18 @@ class Autoencoder(nn.Module):
                                padding=1, output_padding=1),
             nn.Sigmoid()
 		)
-	
-	def forward(self, x):
-		x = self.dimRedn(x)
+	def encode(self,x):
+		return self.dimRedn(x)
 
-		if self.training:
-			#We only need to regenerate the image for loss calculation
-			x = self.decoder(x)
-		return x
+	def forward(self, x):
+		latent = self.dimRedn(x)
+		reconstructed = self.decoder(latent)
+		return reconstructed
 	
 class MLP(nn.Module):
 	def __init__(self,ae_source):
 		# Two fully connected layers
-		inpCount = (IMG_RESOLUTION / 4) ** 2 * CNN_FINAL_DEPTH # Total Values present in the CNN
+		inpCount = (IMG_RESOLUTION // 4) ** 2 * CNN_FINAL_DEPTH # Total Values present in the CNN
 		self.mlp = nn.Sequential(
 			nn.Linear(inpCount,128),
 			nn.ReLU(),
@@ -58,6 +57,7 @@ class MLP(nn.Module):
 
 	def forward(self, x):
 		x = self.ae(x)
+		x = torch.flatten(x, start_dim=1)  # Flattens (B, C, H, W) into (B, C*H*W)
 		x = self.mlp(x)
 		return x
 	
