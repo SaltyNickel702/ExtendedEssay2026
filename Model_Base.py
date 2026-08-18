@@ -5,6 +5,13 @@ import torchvision
 import torchvision.transforms as transforms
 from torch.utils.data import DataLoader
 import torch.optim as optim
+import torch.nn.utils.prune as prune
+import matplotlib.pyplot as plt
+import csv
+import numpy as np
+import warnings
+
+warnings.filterwarnings("ignore", message=".*align should be passed as Python or NumPy boolean.*")
 
 
 # Some parameters
@@ -16,6 +23,7 @@ DEVICE = torch.device("cuda" if torch.cuda.is_available() else "cpu")
 
 # Dataset and Training Config
 EPOCHS = 10
+BATCH_INTERVAL = 30 # how often to log loss while training
 TRANSFORM = transforms.Compose([
 	transforms.Resize((IMAGE_RES, IMAGE_RES)),
 	transforms.ToTensor()
@@ -38,6 +46,12 @@ TESTSET = torchvision.datasets.CIFAR10(
 	train=False,
 	download=True,
 	transform=TRANSFORM
+)
+TESTING_LOADER = DataLoader(
+	TESTSET,
+	batch_size=32,
+	shuffle=False,
+	num_workers=2
 )
 
 
@@ -105,8 +119,27 @@ class MLP(nn.Module):
 		x = self.mlp(x)
 		return x
 
-def displayImgs(*imgs):
-	print("Image display not finished")
+def displayImgs(title, *imgs):
+	fig, axes = plt.subplots(1, len(imgs), figsize=(4 * len(imgs), 4))
+	fig.suptitle(title, fontsize=16)
+
+	if len(imgs) == 1:
+		axes = [axes]
+
+	titles = ["Image Input", "Reconstructed Output"] # Second image only used for autoencoder, single image input will only have Image Input subtitle
+
+	for i, (ax, img) in enumerate(zip(axes, imgs)):
+		imgNP = img.detach().cpu().numpy() # Transform into a usable image
+
+		imgNP = imgNP.transpose(1, 2, 0)
+
+		ax.imshow(imgNP)
+		if i < len(titles):
+			ax.set_title(titles[i])
+		ax.axis('off')
+
+	plt.tight_layout()
+	plt.show()
 
 
 def main():
@@ -119,10 +152,11 @@ def main():
 	parser.add_argument("--ae", type=str, help="Select Autoencoder source")
 	parser.add_argument("--mlp", type=str, help="Select Autoencoder's MLP Source")
 	parser.add_argument("--cnn", type=str, help="Select CNN source")
+	parser.add_argument("--prune","-p", type=float, help="Fraction of Linear Nodes to prune during evaluation")
 
 	args = parser.parse_args()
 
-	print(DEVICE)
+	print(torch.cuda.is_available())
 
 	if args.stage == "AE":
 		if args.train:
@@ -135,7 +169,11 @@ def main():
 
 			ae.train()
 
+			lossOverTime = []
+
 			for epoch in range(EPOCHS):
+				print(f"\nEpoch: {epoch}\n")
+				runningLoss = 0
 				for i, (imgs, _) in enumerate(TRAINING_LOADER):
 					imgs = imgs.to(DEVICE)
 
@@ -145,8 +183,19 @@ def main():
 					optimizer.zero_grad()
 					loss.backward()
 					optimizer.step()
+					runningLoss+= loss.item()
+
+					if i % BATCH_INTERVAL == 0:
+						lossOverTime.append(runningLoss/imgs.shape[0]) # Devide by 
+						runningLoss = 0
 
 			torch.save(ae.state_dict(), "./CIFAR10/autoencoder.pth")
+
+			with open(f"./CIFAR10/autoencoder_train.csv", "w") as file:
+				file.write(f"Batch #,Loss\n")
+				for i in range(len(lossOverTime)):
+					file.write(f"{BATCH_INTERVAL*i},{lossOverTime[i]}\n")
+
 
 		else:
 			if not args.ae:
@@ -157,11 +206,17 @@ def main():
 
 			ae.eval()
 
-			img, _ = next(iter(TRAINING_LOADER))
+			with torch.no_grad():  # Gradient calculations are slow
+				if args.evaluate:
+					print("Evalutating") # No evaluating done on autoencoder
+				else:
+					imgBatch, _ = next(iter(TRAINING_LOADER))
+					
+					img = imgBatch[0].unsqueeze(0).to(DEVICE)
+					
+					out = ae(img)
 
-			out = ae(img[0].unsqueeze(0).to(DEVICE))
-
-			#Display both images in a window
+					displayImgs("Autoencoder Reconstruction", img.squeeze(0), out.squeeze(0)) # Display both images in a window
 	elif args.stage == "MLP" or args.stage == "CNN" : # Full classifier, pretty much the same code for both autoencoded and not
 		if args.train:
 			ae = None
@@ -180,7 +235,12 @@ def main():
 
 			mlp.train()
 
+			lossOverTime = []
+			epochAccuracy = []
+
 			for epoch in range(EPOCHS):
+				runningLoss = 0
+				print(f"\nEpoch: {epoch}\n")
 				for i, (imgs, lbls) in enumerate(TRAINING_LOADER):
 					imgs = imgs.to(DEVICE)
 					lbls = lbls.to(DEVICE)
@@ -191,8 +251,37 @@ def main():
 					optimizer.zero_grad()
 					loss.backward()
 					optimizer.step()
+					runningLoss+= loss.item()
 
-			torch.save(mlp.state_dict(), f"./CIFAR10/{"autoencoded_mlp" if ae else "CNN"}.pth")
+					if i % BATCH_INTERVAL == 0:
+						lossOverTime.append(runningLoss/imgs.shape[0])
+						runningLoss = 0
+
+				# Test accuracy against test set
+				# print("\nCalculating Epoch Accuracy\n")
+				mlp.eval()
+				correct = 0
+				total = 0
+				with torch.no_grad():
+					for i, (imgs, lbls) in enumerate(TESTING_LOADER):
+						imgs = imgs.to(DEVICE)
+						lbls = lbls.to(DEVICE)
+
+						out = mlp(imgs)
+						_, index = torch.max(out, 1) # _ is max value, index is index of math value
+
+						total+= imgs.size(0)
+						correct+= (index == lbls).sum().item()
+
+				epochAccuracy.append(correct/total)
+				mlp.train() # Switch back to training for next epoch cycle
+
+			torch.save(mlp.state_dict(), f"./CIFAR10/{"autoencoded_mlp" if ae else "cnn"}.pth")
+
+			with open(f"./CIFAR10/{"autoencoded_mlp" if args.stage == "MLP" else "cnn"}_train.csv", "w") as file:
+				file.write(f"Batch #,Loss,Epoch #,Accuracy\n")
+				for i in range(max(len(lossOverTime), len(epochAccuracy))):
+					file.write(f"{BATCH_INTERVAL*i},{lossOverTime[i] if i < len(lossOverTime) else ""},{i},{epochAccuracy[i] if i < len(epochAccuracy) else ""}\n")
 
 		else:
 			if not args.mlp and not args.cnn:
@@ -204,6 +293,53 @@ def main():
 
 			mlp.eval()
 
-			img, _ = next(iter(TRAINING_LOADER))
-			
-			out = mlp(img[0].unsqueeze(0).to(DEVICE))
+			if args.prune:
+				prune.l1_unstructured(mlp.mlp[0], "weights", args.prune) # First layer
+				prune.l1_unstructured(mlp.mlp[2], "weights", args.prune) # Second layer
+
+			with torch.no_grad(): # Gradient calculations are slow
+				if args.evaluate:
+					lblList = []
+					predictList = []
+
+					for i, (imgs, lbls) in enumerate(TESTING_LOADER):
+						imgs = imgs.to(DEVICE)
+						lbls = lbls.to(DEVICE)
+
+						out = mlp(imgs)
+
+						lblsArr = lbls.detach().cpu().tolist() # Should be 1d array of [batch size] length
+						outArr = out.detach().cpu().tolist() # Should be 2d array of [batch size] by [Class Count]
+
+						for l in lblsArr: lblList.append(l)
+						for o in outArr: predictList.append(o)
+
+					lblNp = np.array(lblList)
+					predictNp = np.array(predictList)
+
+					print(lblNp.shape)
+					print(predictNp.shape)
+
+					with open(f"./CIFAR10/{"autoencoded_mlp" if args.stage == "MLP" else "cnn"}_test.csv", "w") as file:
+						file.write("Correct Label:,Values...\n")
+						for i in range(lblNp.shape[0]):
+							prdctStr = ",".join(str(o) for o in predictNp[i])
+							file.write(f"{lblNp[i]},{prdctStr}\n")
+						
+				else:
+					imgBatch, lblBatch = next(iter(TRAINING_LOADER)) # Training loader is randomized, doesn't matter for single demo run because there isn't any analysis
+
+					img = imgBatch[0].unsqueeze(0).to(DEVICE)
+					lbl = lblBatch[0].item()
+					
+					out = mlp(img).detach().cpu().numpy()[0]
+
+					print(f"Correct Label: {TRAINSET.classes[lbl]}")
+					print("\n".join(f"{TRAINSET.classes[i]}: {out[i]}" for i in range(out.size)))
+					print(f"Parameter Count: {sum(p.numel() for p in mlp.parameters())}")
+
+					displayImgs("Classifier Input",img.squeeze(0))
+
+
+if __name__ == '__main__':
+    main()
