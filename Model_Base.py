@@ -7,7 +7,6 @@ from torch.utils.data import DataLoader
 import torch.optim as optim
 import torch.nn.utils.prune as prune
 import matplotlib.pyplot as plt
-import csv
 import numpy as np
 import warnings
 
@@ -152,11 +151,11 @@ def main():
 	parser.add_argument("--ae", type=str, help="Select Autoencoder source")
 	parser.add_argument("--mlp", type=str, help="Select Autoencoder's MLP Source")
 	parser.add_argument("--cnn", type=str, help="Select CNN source")
-	parser.add_argument("--prune","-p", type=float, help="Fraction of Linear Nodes to prune during evaluation")
+	parser.add_argument("--prune","-p", type=int, help="How many datapoints to collect between 0-100%% pruning. Leave blank to not prune")
 
 	args = parser.parse_args()
 
-	print(torch.cuda.is_available())
+	print("Cuda Available: ",torch.cuda.is_available())
 
 	if args.stage == "AE":
 		if args.train:
@@ -293,12 +292,41 @@ def main():
 
 			mlp.eval()
 
-			if args.prune:
-				prune.l1_unstructured(mlp.mlp[0], "weights", args.prune) # First layer
-				prune.l1_unstructured(mlp.mlp[2], "weights", args.prune) # Second layer
-
 			with torch.no_grad(): # Gradient calculations are slow
-				if args.evaluate:
+				if args.prune:
+					pruneInt = 1.0/args.prune
+
+					totals = [] # Will be the same for each run, but I'm to lazy to look up dataset size method, this works fine
+					corrects = []
+					for pr in range(args.prune):
+						print(f"Testing Prune Level: {pr}")
+						
+						total = 0
+						correct = 0
+
+						prune.l1_unstructured(mlp.mlp[0], "weight", pruneInt * pr) # First layer
+						prune.l1_unstructured(mlp.mlp[2], "weight", pruneInt * pr) # Second layer
+
+						for i, (imgs, lbls) in enumerate(TESTING_LOADER):
+							imgs = imgs.to(DEVICE)
+							lbls = lbls.to(DEVICE)
+
+							out = mlp(imgs)
+							_, index = torch.max(out, 1) # _ is max value, index is index of math value
+
+							total+= imgs.size(0)
+							correct+= (index == lbls).sum().item()
+
+						totals.append(total)
+						corrects.append(correct)
+
+					
+					with open(f"./CIFAR10/{"autoencoded_mlp" if args.stage == "MLP" else "cnn"}_pruning.csv", "w") as file:
+						file.write("Prune Amount,Accuracy\n")
+						file.write("\n".join(f"{i * pruneInt},{corrects[i]/totals[i]}" for i in range(len(corrects))))
+					
+
+				elif args.evaluate:
 					lblList = []
 					predictList = []
 
