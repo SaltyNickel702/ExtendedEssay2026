@@ -184,8 +184,8 @@ def main():
 					optimizer.step()
 					runningLoss+= loss.item()
 
-					if i % BATCH_INTERVAL == 0:
-						lossOverTime.append(runningLoss/imgs.shape[0]) # Devide by 
+					if i > 0 and i % BATCH_INTERVAL == 0:
+						lossOverTime.append(runningLoss/BATCH_INTERVAL) # Divide by batch interval to get average loss
 						runningLoss = 0
 
 			torch.save(ae.state_dict(), "./CIFAR10/autoencoder.pth")
@@ -252,8 +252,8 @@ def main():
 					optimizer.step()
 					runningLoss+= loss.item()
 
-					if i % BATCH_INTERVAL == 0:
-						lossOverTime.append(runningLoss/imgs.shape[0])
+					if i > 0 and i % BATCH_INTERVAL == 0:
+						lossOverTime.append(runningLoss/BATCH_INTERVAL)
 						runningLoss = 0
 
 				# Test accuracy against test set
