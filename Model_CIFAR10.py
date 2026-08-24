@@ -98,7 +98,7 @@ class MLP(nn.Module):
 		self.encoder = encoder if encoder is not None else CNN()
 		if encoder is not None: # If encoder is provided, assume it is already trained
 			for param in self.encoder.parameters():
-				param.requires_grad = False # Freezes encoder learnable parameters
+				param.requires_grad = False # Freezes encoder learnable parameters by disabling gradient calculations
 
 		inpCount = (IMAGE_RES // 4) ** 2 * CNN_FILTERS[1]
 
@@ -207,7 +207,19 @@ def main():
 
 			with torch.no_grad():  # Gradient calculations are slow
 				if args.evaluate:
-					print("Evalutating") # No evaluating done on autoencoder
+					criterion = nn.MSELoss()
+
+					runningLoss = 0
+					for i, (imgs, lbl) in enumerate(TESTING_LOADER):
+						imgs = imgs.to(DEVICE)
+
+						out = ae(imgs)
+
+						loss = criterion(imgs,out).item()
+						runningLoss+= loss
+
+					with open(f"./CIFAR10/autoencoder_test.csv", "w") as file:
+						file.write(F"Average Loss:,{runningLoss / len(TESTING_LOADER)}")
 				else:
 					imgBatch, _ = next(iter(TRAINING_LOADER))
 					
