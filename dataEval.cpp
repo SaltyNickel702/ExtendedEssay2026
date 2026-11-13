@@ -9,6 +9,7 @@ using namespace std;
 
 const int CLASSES = 10;
 const int TRIALS = 5;
+const string LOCATION = "./CIFAR10/";
 
 vector<string> splitString (string s) {
 	stringstream ss(s);
@@ -63,8 +64,8 @@ int main () {
 	vector<Data> AE;
 	vector<Data> CNN;
 	for (int i = 0; i < TRIALS; i++) {
-		Data a(format("./CIFAR10/{}/autoencoded_mlp_test_{}.csv",i+1,i+1));
-		Data c(format("./CIFAR10/{}/cnn_test_{}.csv",i+1,i+1));
+		Data a(format(LOCATION + "{}/autoencoded_mlp_test_{}.csv",i+1,i+1));
+		Data c(format(LOCATION + "{}/cnn_test_{}.csv",i+1,i+1));
 		AE.push_back(a);
 		CNN.push_back(c);
 	}
@@ -92,7 +93,7 @@ int main () {
 	}
 
 	//Export each table as a file
-	ofstream aeCMF("./CIFAR10/mlpCM.csv", ios::trunc);
+	ofstream aeCMF(LOCATION + "mlpCM.csv", ios::trunc);
 	for (vector<int> v : aeCM) {
 		string s;
 		for (int i : v) s+= to_string(i) + ","; // extra , at end, doesn't matter
@@ -101,7 +102,7 @@ int main () {
 	}
 	aeCMF.close();
 
-	ofstream aeTKF("./CIFAR10/mlpTK.csv", ios::trunc);
+	ofstream aeTKF(LOCATION + "mlpTK.csv", ios::trunc);
 	for (vector<int> v : aeTK) {
 		string s;
 		for (int i : v) s+= to_string(i) + ","; // extra , at end, doesn't matter
@@ -110,7 +111,7 @@ int main () {
 	}
 	aeTKF.close();
 
-	ofstream cnnCMF("./CIFAR10/cnnCM.csv", ios::trunc);
+	ofstream cnnCMF(LOCATION + "cnnCM.csv", ios::trunc);
 	for (vector<int> v : cnnCM) {
 		string s;
 		for (int i : v) s+= to_string(i) + ","; // extra , at end, doesn't matter
@@ -119,7 +120,7 @@ int main () {
 	}
 	cnnCMF.close();
 
-	ofstream cnnTKF("./CIFAR10/cnnTK.csv", ios::trunc);
+	ofstream cnnTKF(LOCATION + "cnnTK.csv", ios::trunc);
 	for (vector<int> v : cnnTK) {
 		string s;
 		for (int i : v) s+= to_string(i) + ","; // extra , at end, doesn't matter
