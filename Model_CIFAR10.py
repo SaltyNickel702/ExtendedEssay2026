@@ -23,7 +23,7 @@ DEVICE = torch.device("cuda" if torch.cuda.is_available() else "cpu")
 
 # Dataset and Training Config
 EPOCHS = 10
-UNLOCK_AFTER = .5 # Unlock CNN after x percent of epochs ran
+UNLOCK_AFTER = .4 # Unlock CNN after x percent of epochs ran
 BATCH_INTERVAL = 30 # how often to log loss while training
 TRANSFORM = transforms.Compose([
 	transforms.Resize((IMAGE_RES, IMAGE_RES)),
@@ -258,10 +258,6 @@ def main():
 				if epoch == math.floor(EPOCHS * UNLOCK_AFTER) and args.stage == "MLP": # At the set unlock time, unlock the pretrained mlp
 					for param in mlp.encoder.parameters():
 						param.requires_grad = True # Unfreeze weights to start full network training
-
-					# Drop the learning rate for fine tuning weights
-					for param_group in optimizer.param_groups:
-						param_group['lr'] = 0.0001
 
 
 				for i, (imgs, lbls) in enumerate(TRAINING_LOADER):
